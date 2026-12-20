@@ -148,7 +148,7 @@ services:
 
   worker:
     <<: *backend
-    command: ["celery", "-A", "app.worker", "worker", "-Q", "default,llm", "--loglevel=INFO"]
+    command: ["celery", "-A", "app.worker", "worker", "-Q", "default,llm", "--concurrency=${WORKER_CONCURRENCY:-2}", "--loglevel=INFO"]
     depends_on: *backend-deps
 
   worker-ingest:

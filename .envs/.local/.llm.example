@@ -1,0 +1,15 @@
+# LLM credentials. post_gen_project copies this file to .envs/.local/.llm and
+# .envs/.production/.llm, which are git-ignored: put real keys there, never here.
+
+# Proxy mode (LLM_API_BASE set): a LiteLLM master or virtual key.
+LLM_API_KEY=
+
+# Direct mode (LLM_API_BASE blank): LiteLLM reads the provider's own variables.
+# OPENAI_API_KEY=
+# ANTHROPIC_API_KEY=
+# GEMINI_API_KEY=
+# AZURE_API_KEY=
+# AZURE_API_BASE=
+# AWS_ACCESS_KEY_ID=
+# AWS_SECRET_ACCESS_KEY=
+# AWS_REGION_NAME=

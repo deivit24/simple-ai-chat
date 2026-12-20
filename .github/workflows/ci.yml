@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Backend lint & type-check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv publishes no floating major tag (v10): pin an exact release.
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check --output-format=github .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app
+
+  test:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # No job may reach a real LLM. The tests mock every call (tests/conftest.py points
+      # LLM_API_BASE at an unreachable host and fails any unmocked call); this does the same for
+      # the containers themselves. `.llm` is read after `.backend`, so it wins.
+      - name: Point the LLM at nothing
+        run: printf 'LLM_API_BASE=http://llm.invalid\nLLM_API_KEY=ci\n' > .envs/.local/.llm
+      # Same stack as `make dev`: Postgres (the pgvector/pgvector image, from compose.yml),
+      # Redis, MinIO, Mailpit, migrations. Only `api` and what it needs: no worker, so the
+      # seeded demo document is never ingested.
+      - name: Start the stack
+        run: docker compose up -d --build --wait api
+      - name: Run tests
+        run: make test
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs --tail=200
+
+  frontend:
+    name: Frontend type-check & build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build

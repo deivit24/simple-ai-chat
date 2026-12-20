@@ -1,0 +1,37 @@
+# Local development settings (safe to commit: nothing here is used in production).
+ENVIRONMENT=local
+SECRET_KEY=dvPDyRR1zsswU4I9v5CC48XO9JshDG383dVGwfYlYNM
+FRONTEND_URL=http://localhost:5173
+BACKEND_CORS_ORIGINS=["http://localhost:5173","http://localhost:3000"]
+
+REDIS_URL=redis://redis:6379/0
+CELERY_BROKER_URL=redis://redis:6379/1
+CELERY_RESULT_BACKEND=redis://redis:6379/2
+
+# Mailpit catches every email: open http://localhost:8025
+EMAIL_BACKEND=smtp
+SMTP_HOST=mailpit
+SMTP_PORT=1025
+
+# MinIO (S3 emulator). Console: http://localhost:9001
+S3_ENDPOINT_URL=http://minio:9000
+S3_PUBLIC_ENDPOINT_URL=http://localhost:9000
+S3_ACCESS_KEY=minio
+S3_SECRET_KEY=minio-local-password
+S3_BUCKET=media
+
+# LLM (LiteLLM). The API key is NOT here: it lives in the git-ignored .llm file next to this one.
+# Your LiteLLM proxy, as seen from inside the containers (localhost is rewritten to
+# host.docker.internal). Leave blank to call providers directly (keys in .llm).
+LLM_API_BASE=http://host.docker.internal:4000
+LLM_CHAT_MODEL=gpt-4o-mini
+LLM_TITLE_MODEL=gpt-4o-mini
+LLM_EMBEDDING_MODEL=text-embedding-3-small
+EMBEDDING_DIMENSIONS=1536
+# JSON list of models users may pick; [] = everything the proxy lists.
+LLM_ALLOWED_MODELS=[]
+MAX_UPLOAD_MB=25
+RAG_HYBRID_SEARCH=true
+RERANK_MODEL=
+# Rewrite follow-up questions into standalone search queries (one more LLM call each).
+RAG_REWRITE_QUESTIONS=false

@@ -1,0 +1,136 @@
+# Local development stack: `make dev`
+name: simple-ai-chat
+
+x-backend: &backend
+  build:
+    context: ./backend
+    args:
+      INSTALL_DEV: "true"
+  image: simple-ai-chat-backend-local
+  env_file:
+    - .envs/.local/.backend
+    - .envs/.local/.postgres
+    # LLM keys (git-ignored). Optional so CI and fresh clones start without it.
+    - path: .envs/.local/.llm
+      required: false
+  extra_hosts:
+    # Lets the containers reach a LiteLLM proxy running on your machine (Linux needs this).
+    - "host.docker.internal:host-gateway"
+  environment:
+    # Browsers reach MinIO / the frontend on the host ports chosen in .env
+    S3_PUBLIC_ENDPOINT_URL: http://localhost:${MINIO_PORT:-9000}
+    FRONTEND_URL: http://localhost:${FRONTEND_PORT:-5173}
+  volumes:
+    - ./backend:/app
+
+x-backend-deps: &backend-deps
+  postgres:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    env_file: .envs/.local/.postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_PORT:-8025}:8025"
+
+  minio:
+    # MinIO no longer publishes images on Docker Hub; Chainguard maintains a free build.
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest}
+    command: ["server", "/data", "--console-address", ":9001"]
+    env_file: .envs/.local/.minio
+    volumes:
+      - minio_data:/data
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+
+  # One-shot: migrations, bucket creation and demo data. The API waits for it.
+  prestart:
+    <<: *backend
+    command: ["sh", "scripts/prestart.sh"]
+    depends_on:
+      <<: *backend-deps
+      minio:
+        condition: service_started
+    restart: "no"
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      <<: *backend-deps
+      prestart:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  worker:
+    <<: *backend
+    # watchfiles restarts the worker when Python files change.
+    command: ["watchfiles", "--filter", "python", "celery -A app.worker worker -Q default,llm --loglevel=INFO", "app"]
+    depends_on: *backend-deps
+
+  # Document parsing and embedding: CPU- and memory-hungry, so it never holds up emails
+  # or titles. Parsers leak memory, so each process is replaced after 50 tasks.
+  worker-ingest:
+    <<: *backend
+    command: ["watchfiles", "--filter", "python", "celery -A app.worker worker -Q ingest --concurrency=2 --max-tasks-per-child=50 --time-limit=900 --soft-time-limit=840 --loglevel=INFO", "app"]
+    depends_on: *backend-deps
+
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "app.worker", "beat", "--loglevel=INFO", "--schedule", "/tmp/celerybeat-schedule"]
+    depends_on: *backend-deps
+
+  flower:
+    <<: *backend
+    command: ["celery", "-A", "app.worker", "flower", "--port=5555"]
+    ports:
+      - "${FLOWER_PORT:-5555}:5555"
+    depends_on: *backend-deps
+
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  minio_data:

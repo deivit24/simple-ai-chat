@@ -124,9 +124,9 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     restart: unless-stopped
-    environment:
-      # Gives Mailpit's web UI (port 8025) a domain. Edit it in Coolify.
-      SERVICE_URL_MAILPIT_8025: ""
+    # Tells Coolify the web UI listens on 8025, so it can offer a domain for it.
+    expose:
+      - "8025"
     # To read caught emails, give this service a domain on port 8025 in Coolify.
     # Anyone with that URL can read them, so remove it again when you're done.
 
